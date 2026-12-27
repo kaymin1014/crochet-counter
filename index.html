@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鉤織針數計數器</title>
+<style>
+  :root {
+    --bg: #f7f2ec; --card: #fffdfa; --ink: #3b3029; --muted: #8a7b70;
+    --line: #e6dcd2; --accent: #c8644b; --green: #5f8f5a; --blue: #4f7aa8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    background: var(--bg); color: var(--ink);
+    display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+  }
+  header {
+    width: 100%; padding: 10px 20px; display: flex; justify-content: space-between;
+    align-items: center; font-size: 14px; color: var(--muted); border-bottom: 1px solid var(--line);
+  }
+  #status::before { content: "●"; margin-right: 6px; color: #c9b9ab; }
+  #status.on::before { color: var(--green); }
+  main { width: min(820px, 100%); padding: 24px 20px 40px; }
+  .counter { text-align: center; padding: 10px 0 6px; }
+  #count {
+    font-size: clamp(120px, 28vw, 240px); font-weight: 700; line-height: 1;
+    font-variant-numeric: tabular-nums; transition: transform .08s;
+  }
+  #count { display: inline-block; }
+  #count.bump { transform: scale(1.06); }
+  #total { font-size: clamp(32px, 6vw, 56px); color: var(--muted); font-weight: 600; margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .remind {
+    margin: 12px auto 0; max-width: 560px; min-height: 0; padding: 0; border-radius: 12px;
+    font-size: 22px; font-weight: 600; transition: background .2s;
+  }
+  .remind:not(:empty) { padding: 10px 16px; background: #efe6dd; }
+  .remind.inc  { background: var(--accent); color: #fff; }
+  .remind.dec  { background: var(--blue); color: #fff; }
+  .remind.done { background: var(--green); color: #fff; }
+  .remind.over { background: #8c2f2f; color: #fff; }
+  .remind.flash { animation: flash .5s ease 2; }
+  @keyframes flash { 50% { transform: scale(1.05); } }
+  .pattern { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  .prow { display: flex; gap: 8px; }
+  #patInput { flex: 1; font: inherit; font-size: 17px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+  .pinfo { font-size: 14px; color: var(--muted); margin: 8px 2px 0; line-height: 1.6; }
+  .pinfo.err { color: #b03a2e; }
+  .pinfo .ok { color: var(--green); font-weight: 600; }
+  .pinfo .bad { color: #b03a2e; font-weight: 600; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: #faf6f1; }
+  .chip.active { border-color: var(--accent); color: var(--accent); }
+  .chip button { border: 0; background: none; padding: 3px 4px 3px 10px; font-size: 13px; color: inherit; border-radius: 999px; }
+  .chip button.del { padding: 3px 9px 3px 4px; color: var(--muted); }
+  .legend { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .legend summary { font-size: 14px; }
+  .lhint { font-size: 13px; color: var(--muted); margin: 8px 0; }
+  .legend table { border-collapse: collapse; font-size: 14px; margin: 6px 0 10px; width: 100%; }
+  .legend th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  .legend td { padding: 3px 8px; border-bottom: 1px solid #f1e9e1; }
+  .legend tr.inc td:first-child { box-shadow: inset 3px 0 var(--accent); }
+  .legend tr.dec td:first-child { box-shadow: inset 3px 0 var(--blue); }
+  .legend tr.aux td:first-child { box-shadow: inset 3px 0 #b8a596; }
+  .legend .sym[data-s="CH"], .legend .sym[data-s="SL"] { width: 38px; font-size: 13px; }
+  .legend .sym { padding: 2px 0; width: 32px; font-weight: 700; }
+  .legend code { font-family: ui-monospace, Consolas, monospace; background: #f4ede6; padding: 1px 5px; border-radius: 4px; }
+  .strip { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 12px; }
+  .strip:empty { display: none; }
+  .cell {
+    width: 22px; height: 24px; border-radius: 4px; background: #efe6dd; font-size: 11px;
+    display: inline-flex; align-items: center; justify-content: center; color: var(--muted);
+  }
+  .cell.inc { background: color-mix(in srgb, var(--accent) 30%, #fff); color: #8a3a27; }
+  .cell.dec { background: color-mix(in srgb, var(--blue) 30%, #fff); color: #2c4b6e; }
+  .cell.aux { background: transparent; border: 1.5px dashed #b8a596; color: #7a6a5e; font-size: 9px; }
+  .remind.aux { background: #e4d9ce; }
+  .cell.skip { width: auto; min-width: 22px; padding: 0 4px; background: transparent; color: #6b8f5e; font-weight: 700; border: 1.5px dotted #8fb382; }
+  .remind.skip { background: #dcebd5; color: #3f5f33; }
+  .legend tr.skip td:first-child { box-shadow: inset 3px 0 #8fb382; }
+  .legend .sym[data-s="sk"] { width: 38px; font-size: 13px; }
+  .legend .sym[data-s="TRTR"] { width: 46px; font-size: 12px; }
+  .cell.done { opacity: .35; }
+  .cell.next { outline: 2px solid var(--ink); outline-offset: 1px; opacity: 1; }
+  .label { color: var(--muted); font-size: 15px; margin-top: 6px; }
+  #brakeHint { height: 24px; margin-top: 8px; color: var(--accent); font-weight: 600; }
+  .buttons { display: flex; gap: 10px; justify-content: center; margin: 14px 0 26px; flex-wrap: wrap; }
+  button {
+    font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    padding: 8px 18px; border-radius: 10px; cursor: pointer;
+  }
+  button:hover { border-color: #cdbfb2; }
+  button:disabled { opacity: .4; cursor: default; }
+  .pedals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .pedal {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+  }
+  .pedal.pressed { border-color: var(--c); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 25%, transparent); }
+  .pedal h3 { margin: 0 0 2px; font-size: 16px; display: flex; justify-content: space-between; }
+  .pedal .act { color: var(--c); font-weight: 600; }
+  .bar {
+    position: relative; height: 120px; margin: 10px auto; width: 46px;
+    background: #f1e9e1; border-radius: 8px; overflow: hidden;
+  }
+  .fill { position: absolute; bottom: 0; left: 0; right: 0; background: var(--c); opacity: .85; height: 0; }
+  .mark { position: absolute; left: 0; right: 0; border-top: 1px dashed #9c8b7e; }
+  .mark.hi { bottom: 75%; border-top-color: var(--c); } .mark.lo { bottom: 25%; }
+  .thr { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; font-size: 13px; align-items: center; }
+  .thr input { width: 56px; font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; text-align: right; }
+  .pct { text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .meta { font-size: 12px; color: var(--muted); text-align: center; margin: 6px 0 8px; min-height: 16px; }
+  .pedal button { width: 100%; font-size: 13px; padding: 6px; }
+  .pedal button.learning { background: var(--c); color: #fff; border-color: var(--c); }
+  details { margin-top: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+  summary { cursor: pointer; color: var(--muted); }
+  .row { display: flex; gap: 10px; align-items: center; margin: 10px 0; flex-wrap: wrap; font-size: 14px; }
+  input[type=number] { width: 80px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+  #raw { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre; color: var(--muted); }
+  .help { font-size: 13px; color: var(--muted); line-height: 1.7; }
+  @media (max-width: 560px) { .pedals { grid-template-columns: 1fr; } }
+
+  .projbar { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+  #projSel {
+    flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 600; color: var(--ink);
+    padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+  }
+  .projbar button { white-space: nowrap; }
+  .rownum { font-size: 20px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+  .rowctl { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+  .rowctl button { padding: 8px 12px; }
+  #rowLabel { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+
+  /* 計數區：點按／滑動 */
+  html { -webkit-text-size-adjust: 100%; }
+  button, input, summary { touch-action: manipulation; }
+  #zone {
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; border-radius: 20px; cursor: pointer;
+  }
+  #zone.tapped { background: #f1e8df; }
+  .touch-only { display: none; }
+  h4 { margin: 18px 0 4px; font-size: 14px; color: var(--muted); }
+  .keys { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .krow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .kname { min-width: 110px; font-weight: 600; }
+  .klist { flex: 1; display: flex; gap: 4px; flex-wrap: wrap; }
+  kbd {
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: #f4ede6;
+    border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px;
+  }
+  .klearn.learning { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* 觸控裝置：計數區放大，沒接踏板時隱藏踏板相關 */
+  @media (pointer: coarse) {
+    .touch-only { display: block; }
+    #zone {
+      min-height: 52vh; display: flex; flex-direction: column; justify-content: center;
+      background: #fbf7f2; border: 1px dashed var(--line); margin: 0 -4px;
+    }
+    body:not(.has-pad) .pad-only, body:not(.has-pad) .pedals { display: none; }
+    body:not(.has-pad) #status { display: none; }
+    body:not(.has-pad) header { justify-content: center; }
+    main { padding-top: 12px; }
+    .buttons button { padding: 12px 18px; font-size: 17px; }
+    .remind { font-size: 19px; }
+  }
+  body.has-pad .touch-only { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <span id="status">尚未偵測到踏板 — 請踩一下任一踏板</span>
+  <span>鉤織針數計數器</span>
+</header>
+
+<main>
+  <div class="projbar">
+    <select id="projSel" aria-label="作品"></select>
+    <button id="projNew">＋ 新作品</button>
+    <button id="projRename">改名</button>
+    <button id="projDel">刪除</button>
+  </div>
+
+  <div class="counter" id="zone">
+    <div id="rowNum" class="rownum">第 1 排</div>
+    <div class="countline"><span id="count">0</span><span id="total"></span></div>
+    <div class="label pad-only">針數　·　油門 +1　·　離合器 −1　·　剎車連踩兩下歸零</div>
+    <div class="label touch-only">點一下 +1　·　往上滑 +1　·　往下滑 −1</div>
+    <div id="remind" class="remind"></div>
+    <div id="brakeHint"></div>
+  </div>
+
+  <div class="buttons">
+    <button id="btnMinus">− 1</button>
+    <button id="btnPlus">+ 1</button>
+    <button id="btnReset">歸零</button>
+    <button id="btnUndo" disabled>復原歸零</button>
+    <span class="rowctl">
+      <button id="rowMinus" aria-label="排數減一">−</button>
+      <span id="rowLabel">第 1 排</span>
+      <button id="rowPlus" aria-label="排數加一">+</button>
+    </span>
+  </div>
+
+  <section class="pattern">
+    <div class="prow">
+      <input id="patInput" placeholder="輸入 pattern，例如 4(FV,11F)　·　留空 = 單純計數" autocomplete="off" spellcheck="false">
+      <button id="patApply">套用</button>
+    </div>
+    <div id="patInfo" class="pinfo"></div>
+    <div id="patSaved" class="chips"></div>
+    <div id="patStrip" class="strip"></div>
+    <details id="legend" class="legend">
+      <summary>記號表</summary>
+      <p class="lhint">點記號可插入到輸入框。記號可以組合，例如 FV = 長針加針、XA = 短針減針。</p>
+      <table>
+        <thead><tr><th>記號</th><th>針法</th><th>美式</th><th>計數</th></tr></thead>
+        <tbody>
+          <tr><td><button class="sym" data-s="X">X</button></td><td>短針</td><td>sc</td><td>1 針</td></tr>
+          <tr><td><button class="sym" data-s="T">T</button></td><td>中長針</td><td>hdc</td><td>1 針</td></tr>
+          <tr><td><button class="sym" data-s="F">F</button></td><td>長針</td><td>dc</td><td>1 針</td></tr>
+          <tr><td><button class="sym" data-s="E">E</button></td><td>長長針</td><td>tr</td><td>1 針</td></tr>
+          <tr><td><button class="sym" data-s="TRTR">TRTR</button></td><td>四捲長針（比 E 長）</td><td>trtr</td><td>1 針</td></tr>
+          <tr class="aux"><td><button class="sym" data-s="CH">CH</button></td><td>鎖針</td><td>ch</td><td>踩 1 下，總數另計</td></tr>
+          <tr class="aux"><td><button class="sym" data-s="SL">SL</button></td><td>引拔針</td><td>sl st</td><td>踩 1 下，總數另計</td></tr>
+          <tr class="skip"><td><button class="sym" data-s="sk">sk</button></td><td>跳針（sk3 = 跳過 3 針）</td><td>sk</td><td>不用踩・提醒跳針</td></tr>
+          <tr class="inc"><td><button class="sym" data-s="V">V</button></td><td>加針（一針放兩針）</td><td>inc</td><td>2 針・提醒加針</td></tr>
+          <tr class="inc"><td><button class="sym" data-s="W">W</button></td><td>一針放三針</td><td>3 in 1</td><td>3 針・提醒加針</td></tr>
+          <tr class="dec"><td><button class="sym" data-s="A">A</button></td><td>減針（兩針併一）</td><td>dec</td><td>1 針・提醒減針</td></tr>
+          <tr class="dec"><td><button class="sym" data-s="M">M</button></td><td>三針併一</td><td>sc3tog</td><td>1 針・提醒減針</td></tr>
+        </tbody>
+      </table>
+      <table class="syntax">
+        <thead><tr><th>寫法</th><th>意思</th></tr></thead>
+        <tbody>
+          <tr><td><code>11F</code></td><td>長針 11 針</td></tr>
+          <tr><td><code>4(FV,11F)</code></td><td>括號內重複 4 次</td></tr>
+          <tr><td><code>(FV,11F)*4</code></td><td>同上，次數寫在後面</td></tr>
+          <tr><td><code>3(2X,A),12X</code></td><td>用逗號接續不同段落</td></tr>
+          <tr><td><code>3CH,4(FV,11F),SL</code></td><td>起立 3 鎖針、收尾引拔，共 56 下</td></tr>
+          <tr><td><code>5(8CH,sk3,F,sk3)</code></td><td>網眼：跳針不用踩，到了會提醒「先跳過 3 針」</td></tr>
+          <tr><td><code>F鉤在鎖針圈</code></td><td>針法後面的中文會當成備註顯示；開頭的 <code>R4~R5：</code> 會自動略過</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </section>
+
+  <div class="pedals">
+    <div class="pedal" data-p="clutch" style="--c: var(--blue)">
+      <h3>離合器 <span class="act">−1</span></h3>
+      <div class="bar"><div class="fill"></div><div class="mark hi"></div><div class="mark lo"></div></div>
+      <div class="pct">0%</div>
+      <div class="meta"></div>
+      <div class="thr">
+        <label>踩下 ≥ <input type="number" class="press" min="2" max="100" step="1">%</label>
+        <label>放開 ≤ <input type="number" class="release" min="0" max="98" step="1">%</label>
+      </div>
+      <button class="learn">學習此踏板</button>
+    </div>
+    <div class="pedal" data-p="brake" style="--c: var(--accent)">
+      <h3>剎車 <span class="act">×2 歸零</span></h3>
+      <div class="bar"><div class="fill"></div><div class="mark hi"></div><div class="mark lo"></div></div>
+      <div class="pct">0%</div>
+      <div class="meta"></div>
+      <div class="thr">
+        <label>踩下 ≥ <input type="number" class="press" min="2" max="100" step="1">%</label>
+        <label>放開 ≤ <input type="number" class="release" min="0" max="98" step="1">%</label>
+      </div>
+      <button class="learn">學習此踏板</button>
+    </div>
+    <div class="pedal" data-p="throttle" style="--c: var(--green)">
+      <h3>油門 <span class="act">+1</span></h3>
+      <div class="bar"><div class="fill"></div><div class="mark hi"></div><div class="mark lo"></div></div>
+      <div class="pct">0%</div>
+      <div class="meta"></div>
+      <div class="thr">
+        <label>踩下 ≥ <input type="number" class="press" min="2" max="100" step="1">%</label>
+        <label>放開 ≤ <input type="number" class="release" min="0" max="98" step="1">%</label>
+      </div>
+      <button class="learn">學習此踏板</button>
+    </div>
+  </div>
+
+  <details id="settings">
+    <summary>設定與說明</summary>
+    <div class="row">
+      連踩／連按兩下歸零的間隔上限：<input type="number" id="dblMs" min="200" max="3000" step="50"> 毫秒
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="sound"> 計數時發出提示音</label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="tapOn"> 點計數區也算 +1（上滑 +1、下滑 −1 不受影響）</label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="wakeOn"> 保持螢幕開啟</label>
+    </div>
+
+    <h4>備份</h4>
+    <div class="row">
+      <button id="btnExport">匯出備份</button>
+      <button id="btnImport">匯入備份</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+
+    <h4>翻譜器／鍵盤按鍵</h4>
+    <div class="keys">
+      <div class="krow" data-a="inc"><span class="kname">+1</span><span class="klist"></span><button class="klearn">設定按鍵</button></div>
+      <div class="krow" data-a="dec"><span class="kname">−1</span><span class="klist"></span><button class="klearn">設定按鍵</button></div>
+      <div class="krow" data-a="reset"><span class="kname">歸零（連按兩下）</span><span class="klist"></span><button class="klearn">設定按鍵</button></div>
+    </div>
+    <div class="row"><button id="btnResetKeys">恢復預設按鍵</button></div>
+
+    <h4>踏板</h4>
+    <div class="row">
+      <button id="btnResetCfg">恢復預設踏板對應</button>
+      <button id="btnResetThr">恢復預設門檻（75% / 25%）</button>
+    </div>
+    <p class="help">
+      · 踏板超過「踩下」門檻（預設 75%）算踩下並觸發一次，降到「放開」門檻（預設 25%）以下才算放開，可以再觸發下一次。每個踏板的門檻可在卡片上分別調整，指示條上的虛線會跟著移動。<br>
+      · <b>Pattern 寫法</b>：數字放在針法或括號前面表示重複，例如 <code>4(FV,11F)</code>、<code>6(X,V)</code>、<code>3(2X,A),12X</code>；也可以寫 <code>(FV,11F)*4</code>。逗號、空白、全形符號都可以。<br>
+      · 每踩一下油門 = 鉤出一針。含 <b>V</b> 的針法是加針（2 針，要踩兩下），含 <b>W</b> 是加 2 針（3 針），含 <b>A</b> 是減針、含 <b>M</b> 是減 2 針（都只算 1 針），其他符號每個算 1 針。<b>CH</b> 鎖針、<b>SL</b> 引拔針每個也要踩 1 下，總數會另外列出，例如「共 56 下（52 針 + 3 鎖針 + 1 引拔針）」。<br>
+      · 套用時會算出「上一排應有幾針」：一般針和 V、W 各用上一排 1 針，A 用 2 針，M 用 3 針，CH、SL 不用。換成新的 pattern 時，會跟前一個套用的 pattern 鉤出的針數（不含 CH、SL）比對，顯示 ✓ 或 ⚠。<br>
+      · 下一針是加針／減針時會提醒，鉤滿整排會提醒完成。換下一排時連踩兩下剎車歸零即可。<br>
+      · 若踏板對應錯誤：按某個踏板下方的「學習此踏板」，把該踏板踩到底再放開，就會自動找到對應的軸並校正行程。<br>
+      · 瀏覽器要在頁面開啟後動一下踏板才會偵測到裝置；分頁縮到背景時不會讀取踏板。<br>
+      · <b>手機／平板</b>：在計數區點一下 +1、往上滑 +1、往下滑 −1。<br>
+      · <b>藍牙翻譜器</b>（鍵盤模式）：預設 →、↓、PageDown、空白鍵、Enter 為 +1，←、↑、PageUp 為 −1，R 或 Esc 連按兩下歸零。按「設定按鍵」再按一下遙控器，就能改成你的按鍵。<br>
+      · <b>短影音懶人戒指</b>：大多是在螢幕中央模擬上滑／下滑／點擊，請讓計數區保持在畫面中央。只送出「音量鍵」的戒指，網頁收不到，無法使用。<br>
+      · <b>作品與排數</b>：每件作品各自記住 pattern、針數和排數，用最上方的選單切換。歸零時若這排已完成（有 pattern 時要鉤滿總數），排數會自動 +1；按「復原歸零」會連排數一起恢復。排數也可以用 −／+ 手動調整。<br>
+      · <b>備份</b>：「匯出備份」會下載一個 .json 檔，內含所有作品和設定；在另一台裝置按「匯入備份」選這個檔案即可搬過去（會取代那台裝置上原本的資料）。<br>
+      · 資料存在這個瀏覽器中。iPhone 的 Safari 若超過 7 天沒開網站可能會清掉資料，建議「加入主畫面」並定期匯出備份。
+    </p>
+    <div id="raw"></div>
+  </details>
+</main>
+
+<script>
+(() => {
+  const DEFAULT_THR = { press: 75, release: 25 }; // 百分比
+  const PEDALS = ["throttle", "brake", "clutch"];
+  // G29 的軸對應（放開 = +1、踩到底 = −1）。換電腦或瀏覽器若不同，用「學習」修正。
+  const DEFAULT_MAP = {
+    throttle: { axis: 2, rest: 1, full: -1 },
+    brake:    { axis: 5, rest: 1, full: -1 },
+    clutch:   { axis: 1, rest: 1, full: -1 },
+  };
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("crochet." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { localStorage.setItem("crochet." + k, JSON.stringify(v)); },
+  };
+
+  // ---------- 作品：每件作品各自記住 pattern、針數、排數 ----------
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  let projects = store.get("projects", null);
+  if (!Array.isArray(projects) || !projects.length) {
+    // 從舊版（只有一份進度）搬過來
+    const oldUndo = store.get("undo", null);
+    projects = [{
+      id: newId(), name: "我的作品", pattern: store.get("pattern", ""), count: store.get("count", 0), row: 1,
+      undo: typeof oldUndo === "number" ? { count: oldUndo, row: 1 } : null, prevPat: store.get("prevPat", null),
+    }];
+    store.set("projects", projects);
+    for (const k of ["count", "undo", "pattern", "prevPat"]) localStorage.removeItem("crochet." + k);
+  }
+  let curId = store.get("currentProject", projects[0].id);
+  if (!projects.some(p => p.id === curId)) curId = projects[0].id;
+  const cur = () => projects.find(p => p.id === curId);
+  let count = cur().count ?? 0;
+  let row = cur().row ?? 1;
+  let undoState = cur().undo ?? null;   // { count, row }
+  let map = store.get("map", structuredClone(DEFAULT_MAP));
+  let dblMs = store.get("dblMs", 800);
+  let soundOn = store.get("sound", true);
+  const defaultThr = () => Object.fromEntries(PEDALS.map(p => [p, { ...DEFAULT_THR }]));
+  let thr = { ...defaultThr(), ...store.get("thr", {}) };
+
+  const state = { throttle: null, brake: null, clutch: null }; // null = 尚未初始化, true = 踩下, false = 放開
+  let lastResetAt = 0, resetHint = "";   // 連踩／連按兩下歸零
+  let learning = null;
+
+  const $ = (s) => document.querySelector(s);
+  const countEl = $("#count"), statusEl = $("#status"), brakeHint = $("#brakeHint"), rawEl = $("#raw");
+  const cards = Object.fromEntries(PEDALS.map(p => {
+    const el = document.querySelector(`.pedal[data-p="${p}"]`);
+    return [p, {
+      el, fill: el.querySelector(".fill"), pct: el.querySelector(".pct"), meta: el.querySelector(".meta"), btn: el.querySelector(".learn"),
+      hi: el.querySelector(".mark.hi"), lo: el.querySelector(".mark.lo"),
+      press: el.querySelector("input.press"), release: el.querySelector("input.release"),
+    }];
+  }));
+
+  // ---------- 門檻 ----------
+  function renderThr() {
+    for (const p of PEDALS) {
+      const c = cards[p], t = thr[p];
+      c.press.value = t.press; c.release.value = t.release;
+      c.hi.style.bottom = t.press + "%"; c.lo.style.bottom = t.release + "%";
+    }
+  }
+  function onThrChange(p, which) {
+    const c = cards[p], t = thr[p];
+    let press = Math.round(+c.press.value), release = Math.round(+c.release.value);
+    if (!Number.isFinite(press)) press = t.press;
+    if (!Number.isFinite(release)) release = t.release;
+    press = Math.min(100, Math.max(2, press));
+    release = Math.min(98, Math.max(0, release));
+    // 放開門檻必須低於踩下門檻：調哪個就推動另一個
+    if (release >= press) {
+      if (which === "press") release = press - 1; else press = release + 1;
+    }
+    thr[p] = { press, release };
+    store.set("thr", thr);
+    renderThr();
+  }
+  for (const p of PEDALS) {
+    cards[p].press.onchange = () => onThrChange(p, "press");
+    cards[p].release.onchange = () => onThrChange(p, "release");
+  }
+
+  // ---------- 音效 ----------
+  let ac = null;
+  function beep(freq, dur = 0.07) {
+    if (!soundOn) return;
+    try {
+      ac ??= new AudioContext();
+      if (ac.state === "suspended") ac.resume();
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = freq; o.type = "sine";
+      g.gain.setValueAtTime(0.15, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+      o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+    } catch {}
+  }
+  document.addEventListener("pointerdown", () => { if (ac?.state === "suspended") ac.resume(); });
+
+  // ---------- Pattern ----------
+  const MAX_STITCHES = 5000;
+  const AUX = { CH: "鎖針", SL: "引拔針" };          // 要踩、算進總數，但不算「針數」
+  const NAMES = { X: "短針", T: "中長針", F: "長針", E: "長長針", TRTR: "四捲長針", ...AUX };
+  const symLabel = (sym) => NAMES[sym] ? `${sym} ${NAMES[sym]}` : sym;
+  function stitchKind(sym) {
+    if (AUX[sym]) return { n: 1, kind: "aux" };
+    if (sym.includes("W")) return { n: 3, kind: "inc" };
+    if (sym.includes("V")) return { n: 2, kind: "inc" };
+    if (sym.includes("M")) return { n: 1, kind: "dec" };
+    if (sym.includes("A")) return { n: 1, kind: "dec" };
+    return { n: 1, kind: "normal" };
+  }
+
+  // 每個針法吃掉上一排幾針：CH 0、M 3、A 2、其他（含 SL、SK、V、W）1；排尾 SL 另外算 0
+  function baseUse(sym) {
+    if (sym === "CH") return 0;
+    if (sym.includes("M")) return 3;
+    if (sym.includes("A")) return 2;
+    return 1;
+  }
+  const esc = (t) => t.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
+  // 解析如 4(FV,11F)、3(2X,A),12X、(FV,11F)*4、9CH,sk3,X在鎖針圈 → 逐針清單
+  function parsePattern(src) {
+    const s = src
+      .replace(/^\s*R\s*\d+(\s*[~～\-－]\s*R?\s*\d+)?\s*[:：]/i, "")   // 去掉開頭的「R4~R5：」
+      .replace(/[（［\[]/g, "(").replace(/[）］\]]/g, ")")
+      .replace(/[，、;；]/g, ",").replace(/[×＊]/g, "*")
+      .replace(/[０-９Ａ-Ｚａ-ｚ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/\s+/g, "");
+    let i = 0;
+    const fail = (msg) => { throw new Error(msg); };
+    const num = () => { const m = /^\d+/.exec(s.slice(i)); if (!m) return null; i += m[0].length; return +m[0]; };
+    // 中文說明文字（如「在鎖針圈」）：接在針法後面就當備註，其他地方略過
+    const note = () => { const m = /^[^\x00-\x7F]+/.exec(s.slice(i)); if (!m) return ""; i += m[0].length; return m[0]; };
+    function seq() {
+      const out = [];
+      while (i < s.length && s[i] !== ")") {
+        if (s[i] === ",") { i++; continue; }
+        if (note()) continue;
+        out.push(...item());
+        if (out.length > MAX_STITCHES) fail(`太長了（超過 ${MAX_STITCHES} 個針法）`);
+      }
+      return out;
+    }
+    function item() {
+      let n = num() ?? 1;
+      let body;
+      if (i >= s.length) fail("數字後面缺少針法");
+      if (s[i] === "(") {
+        i++; body = seq();
+        if (s[i] !== ")") fail("缺少右括號 )");
+        i++;
+        note();
+      } else {
+        const m = /^[A-Za-z]+/.exec(s.slice(i));
+        if (!m) fail(`看不懂「${s[i]}」`);
+        i += m[0].length;
+        const sym = m[0].toUpperCase();
+        if (sym === "SK") { const k = num(); if (k !== null) n *= k; }   // sk3 = 跳過 3 針
+        body = [{ s: sym, note: note() }];
+      }
+      if (s[i] === "*") { i++; const k = num(); if (k === null) fail("* 後面要接次數"); n *= k; }
+      if (n === 0) fail("重複次數不能是 0");
+      if (body.length * n > MAX_STITCHES) fail(`太長了（超過 ${MAX_STITCHES} 個針法）`);
+      const out = [];
+      for (let k = 0; k < n; k++) out.push(...body);
+      return out;
+    }
+    if (!s) return null;
+    const syms = seq();
+    if (i < s.length) fail("多了一個右括號 )");
+    if (!syms.length) fail("沒有任何針法");
+
+    const stitches = [];
+    let incNo = 0, decNo = 0, skip = 0, skipTimes = 0;
+    for (const { s: sym, note: nt } of syms) {
+      if (sym === "SK") { if (!skip) skipTimes++; skip++; continue; }   // 跳針不用踩，記在下一針上
+      const k = stitchKind(sym);
+      const no = k.kind === "inc" ? ++incNo : k.kind === "dec" ? ++decNo : 0;
+      for (let p = 1; p <= k.n; p++) {
+        stitches.push({ sym, kind: k.kind, part: p, parts: k.n, no, note: nt, skip: p === 1 ? skip : 0 });
+      }
+      skip = 0;
+    }
+    if (!stitches.length) fail("只有跳針，沒有要鉤的針");
+    if (stitches.length > MAX_STITCHES) fail(`太長了（超過 ${MAX_STITCHES} 針）`);
+    const starts = (kind) => stitches.flatMap((st, idx) => st.kind === kind && st.part === 1 ? [idx + 1] : []);
+    const countSym = (x) => stitches.filter(st => st.sym === x).length;
+    const ch = countSym("CH"), sl = countSym("SL");
+    return {
+      text: src.trim(), stitches, total: stitches.length, incCount: incNo, decCount: decNo,
+      incAt: starts("inc"), decAt: starts("dec"), ch, sl,
+      skipTimes, skipEnd: skip,                                  // 跳針次數、排尾還要跳幾針
+      made: stitches.length - ch - sl,                           // 這排鉤出的針數
+      // 需要上一排幾針；排尾的 SL 是接成圈、鉤在本排起立針上，不吃上一排
+      need: syms.reduce((a, it, k) => a + (k === syms.length - 1 && it.s === "SL" ? 0 : baseUse(it.s)), 0),
+    };
+  }
+
+  let pat = null;
+  let patSaved = store.get("patterns", []);
+  let prevPat = cur().prevPat ?? null;
+
+  function saveProject() {
+    Object.assign(cur(), { count, row, undo: undoState, prevPat, pattern: pat ? pat.text : "", updated: Date.now() });
+    store.set("projects", projects);
+    store.set("currentProject", curId);
+  }
+  const patInput = $("#patInput"), patInfo = $("#patInfo"), patStrip = $("#patStrip"), remindEl = $("#remind");
+
+  // 有鎖針／引拔針時，踩的次數 ≠ 針數，改用「下」
+  const unit = () => (pat && (pat.ch || pat.sl)) ? "下" : "針";
+
+  function listNums(a) {
+    if (a.length <= 12) return a.join("、");
+    return a.slice(0, 10).join("、") + ` …（共 ${a.length} 次）`;
+  }
+
+  function applyPattern(text, { save = true } = {}) {
+    patInput.value = text;
+    let parsed;
+    try { parsed = parsePattern(text); }
+    catch (e) { patInfo.textContent = "⚠ " + e.message; patInfo.classList.add("err"); return; }
+    patInfo.classList.remove("err");
+    // 換成不同的 pattern 時，記住前一個，用來核對「上一排」的針數
+    if (pat && parsed && pat.text !== parsed.text) {
+      prevPat = { text: pat.text, made: pat.made, ch: pat.ch };
+    }
+    pat = parsed;
+    saveProject();
+    if (pat && save) {
+      patSaved = [pat.text, ...patSaved.filter(t => t !== pat.text)].slice(0, 10);
+      store.set("patterns", patSaved);
+    }
+    if (pat) {
+      const aux = [pat.ch && `${pat.ch} 鎖針`, pat.sl && `${pat.sl} 引拔針`].filter(Boolean);
+      const parts = [aux.length
+        ? `共 <b>${pat.total}</b> 下（${pat.total - pat.ch - pat.sl} 針 + ${aux.join(" + ")}）`
+        : `共 <b>${pat.total}</b> 針`];
+      if (pat.incAt.length) parts.push(`加針在第 ${listNums(pat.incAt)} ${unit()}`);
+      if (pat.decAt.length) parts.push(`減針在第 ${listNums(pat.decAt)} ${unit()}`);
+      if (pat.skipTimes) parts.push(`跳針 ${pat.skipTimes} 次（不用踩）`);
+      let html = parts.join("　·　");
+      html += `<br>上一排應有 <b>${pat.need}</b> 針`;
+      if (prevPat && prevPat.text !== pat.text && Number.isFinite(prevPat.made)) {
+        const p = esc(prevPat.text), withCh = prevPat.made + (prevPat.ch || 0);
+        html += prevPat.made === pat.need
+          ? `　<span class="ok">✓ 和上一個 pattern「${p}」的 ${prevPat.made} 針相符</span>`
+          : prevPat.ch && withCh === pat.need
+          ? `　<span class="ok">✓ 和上一個 pattern「${p}」的 ${prevPat.made} 針 + ${prevPat.ch} 鎖針相符</span>`
+          : `　<span class="bad">⚠ 上一個 pattern「${p}」是 ${prevPat.made} 針${prevPat.ch ? `（含鎖針 ${withCh}）` : ""}，對不上</span>`
+            + (pat.skipTimes || prevPat.ch ? `<br><small>鉤在鎖針圈上的網眼排，每本書算法不同，核對僅供參考</small>` : "");
+      }
+      patInfo.innerHTML = html;
+    } else {
+      patInfo.textContent = "目前為單純計數，沒有套用 pattern。";
+    }
+    buildStrip();
+    renderSaved();
+    render();
+  }
+
+  // stripCells[k] = 第 k+1 下的格子；skipCells = 跳針標記（at = 它後面那一下的索引）
+  let stripCells = [], skipCells = [];
+  function buildStrip() {
+    patStrip.innerHTML = "";
+    stripCells = []; skipCells = [];
+    if (!pat) return;
+    const frag = document.createDocumentFragment();
+    const skipCell = (n, at) => {
+      const c = document.createElement("span");
+      c.className = "cell skip";
+      c.textContent = `↷${n}`;
+      c.title = `跳過 ${n} 針（不用踩）`;
+      skipCells.push({ el: c, at });
+      frag.appendChild(c);
+    };
+    pat.stitches.forEach((st, idx) => {
+      if (st.skip) skipCell(st.skip, idx);
+      const c = document.createElement("span");
+      c.className = "cell " + st.kind;
+      c.textContent = st.part === 1 ? st.sym : "";
+      c.title = `第 ${idx + 1} 下：${symLabel(st.sym)}${st.parts > 1 ? `（${st.part}/${st.parts}）` : ""}${st.note ? `　${st.note}` : ""}`;
+      stripCells.push(c);
+      frag.appendChild(c);
+    });
+    if (pat.skipEnd) skipCell(pat.skipEnd, pat.total);
+    patStrip.appendChild(frag);
+  }
+
+  function renderSaved() {
+    const box = $("#patSaved");
+    box.innerHTML = "";
+    for (const t of patSaved) {
+      const chip = document.createElement("span");
+      chip.className = "chip" + (pat?.text === t ? " active" : "");
+      const b = document.createElement("button"); b.textContent = t; b.title = "套用";
+      b.onclick = () => applyPattern(t);
+      const d = document.createElement("button"); d.className = "del"; d.textContent = "×"; d.title = "從清單移除";
+      d.onclick = () => { patSaved = patSaved.filter(x => x !== t); store.set("patterns", patSaved); renderSaved(); };
+      chip.append(b, d);
+      box.appendChild(chip);
+    }
+  }
+
+  function patternStatus() {
+    if (!pat) return { text: "", cls: "" };
+    const c = count, T = pat.total, u = unit(), S = pat.stitches;
+    if (c === T) {
+      const end = pat.skipEnd ? `（最後跳過 ${pat.skipEnd} 針）` : "";
+      return { text: `第 ${row} 排完成！共 ${T} ${u}${end}　·　歸零後進入第 ${row + 1} 排`, cls: "done" };
+    }
+    if (c > T) return { text: `已超過 ${c - T} ${u}（這排應為 ${T} ${u}）`, cls: "over" };
+    const nx = S[c];
+    const pre = nx.skip ? `先跳過 ${nx.skip} 針，再鉤` : "";
+    const nt = nx.note ? `（${nx.note}）` : "";
+    if (nx.kind === "inc") {
+      return nx.part === 1
+        ? { text: `${pre}${pre ? "加針" : "下一針加針："}${nx.sym}${nt}（第 ${nx.no}/${pat.incCount} 次）`, cls: "inc" }
+        : { text: `加針 ${nx.sym}：第 ${nx.part}/${nx.parts} 針`, cls: "inc" };
+    }
+    if (nx.kind === "dec") return { text: `${pre}${pre ? "減針" : "下一針減針："}${nx.sym}${nt}（第 ${nx.no}/${pat.decCount} 次）`, cls: "dec" };
+    let j = c;
+    while (j < T && (S[j].kind === "normal" || S[j].kind === "aux")) j++;
+    const tail = j < T
+      ? `再 ${j - c} ${u}${S[j].kind === "inc" ? "加針" : "減針"}`
+      : `再 ${T - c} ${u}完成這排`;
+    let run = c;  // 連續同一種針法時顯示「第幾／共幾」（跳針處斷開）
+    while (run > 0 && S[run - 1].sym === nx.sym && !S[run].skip) run--;
+    let end = c + 1;
+    while (end < T && S[end].sym === nx.sym && !S[end].skip) end++;
+    const prog = end - run > 1 ? `（${c - run + 1}/${end - run}）` : "";
+    const cls = nx.skip ? "skip" : nx.kind === "aux" ? "aux" : "";
+    return { text: `${pre || "下一針 "}${pre ? " " : ""}${symLabel(nx.sym)}${nt}${prog}　·　${tail}`, cls };
+  }
+
+  function renderPattern() {
+    $("#total").textContent = pat ? `/ ${pat.total}` : "";
+    const st = patternStatus();
+    remindEl.textContent = st.text;
+    remindEl.className = "remind " + st.cls;
+    if (pat) {
+      stripCells.forEach((el, k) => {
+        el.classList.toggle("done", k < count);
+        el.classList.toggle("next", k === count);
+      });
+      for (const { el, at } of skipCells) {
+        el.classList.toggle("done", at < count);
+        el.classList.toggle("next", at === count);
+      }
+    }
+  }
+
+  // 計數往前時，若遇到跳針、進入加針／減針或完成整排就發提示
+  function patternAlert(prev) {
+    if (!pat || count <= prev) return;
+    const st = patternStatus();
+    const nx = pat.stitches[count];
+    const entering = count === pat.total ||
+      (count < pat.total && (nx.skip > 0 || (/^(inc|dec)$/.test(nx.kind) && nx.part === 1)));
+    if (!entering) return;
+    remindEl.classList.remove("flash"); void remindEl.offsetWidth; remindEl.classList.add("flash");
+    if (st.cls === "done") {
+      [784, 988, 1175].forEach((f, k) => setTimeout(() => beep(f, 0.15), 120 + k * 140));
+      setTimeout(() => vibrate([120, 60, 120, 60, 200]), 60);
+    } else {
+      setTimeout(() => beep(1320, 0.06), 120); setTimeout(() => beep(1320, 0.06), 220);
+      setTimeout(() => vibrate([60, 50, 60]), 60);
+    }
+  }
+
+  patInput.addEventListener("keydown", e => { if (e.key === "Enter") applyPattern(patInput.value); });
+  $("#patApply").onclick = () => applyPattern(patInput.value);
+
+  // 記號表：記住展開狀態，點記號插入到游標位置
+  const legend = $("#legend");
+  legend.open = store.get("legendOpen", false);
+  legend.addEventListener("toggle", () => store.set("legendOpen", legend.open));
+  legend.querySelectorAll(".sym").forEach(b => b.onclick = () => {
+    const s = b.dataset.s;
+    const a = patInput.selectionStart ?? patInput.value.length, z = patInput.selectionEnd ?? a;
+    patInput.value = patInput.value.slice(0, a) + s + patInput.value.slice(z);
+    patInput.focus();
+    patInput.setSelectionRange(a + s.length, a + s.length);
+  });
+
+  // ---------- 計數 ----------
+  function render() {
+    countEl.textContent = count;
+    $("#rowNum").textContent = `第 ${row} 排`;
+    $("#rowLabel").textContent = `第 ${row} 排`;
+    renderPattern();
+    $("#btnUndo").disabled = !undoState;
+    $("#btnUndo").textContent = !undoState ? "復原歸零" : `復原歸零（${undoState.count}）`;
+  }
+  function bump() { countEl.classList.add("bump"); setTimeout(() => countEl.classList.remove("bump"), 90); }
+  function setCount(n) {
+    const prev = count;
+    count = Math.max(0, n); saveProject(); render(); bump();
+    patternAlert(prev);
+  }
+  function setRow(n) { row = Math.max(1, n); saveProject(); render(); }
+  const vibrate = (p) => { try { navigator.vibrate?.(p); } catch {} };
+  function inc() { setCount(count + 1); beep(880); vibrate(15); }
+  function dec() { if (count > 0) { setCount(count - 1); beep(440); vibrate([10, 40, 10]); } }
+  function doublePressReset(now, hint) {
+    if (lastResetAt && now - lastResetAt <= dblMs) { lastResetAt = 0; reset(); vibrate([60, 40, 60]); }
+    else { lastResetAt = now; resetHint = hint; beep(330, 0.05); }
+  }
+  // 歸零：這排完成（有 pattern 時要鉤滿；沒 pattern 時只要有計數）就排數 +1
+  function reset() {
+    if (count !== 0) {
+      undoState = { count, row };
+      if (!pat || count >= pat.total) row += 1;
+    }
+    setCount(0); beep(660, 0.12); setTimeout(() => beep(990, 0.12), 130);
+  }
+  function undo() {
+    if (!undoState) return;
+    const u = undoState; undoState = null; row = u.row; setCount(u.count);
+  }
+
+  // ---------- 作品清單 ----------
+  const projSel = $("#projSel");
+  function renderProjects() {
+    projSel.innerHTML = "";
+    for (const p of projects) {
+      const o = document.createElement("option");
+      o.value = p.id; o.textContent = p.name;
+      projSel.appendChild(o);
+    }
+    projSel.value = curId;
+    $("#projDel").disabled = projects.length <= 1;
+  }
+  function switchProject(id, { saveCurrent = true } = {}) {
+    if (saveCurrent) saveProject();
+    curId = id;
+    const p = cur();
+    count = p.count ?? 0; row = p.row ?? 1; undoState = p.undo ?? null; prevPat = p.prevPat ?? null;
+    pat = null; lastResetAt = 0;
+    applyPattern(p.pattern || "", { save: false });
+    saveProject(); render(); renderProjects();
+  }
+  projSel.onchange = () => switchProject(projSel.value);
+  $("#projNew").onclick = () => {
+    const name = prompt("新作品名稱", `作品 ${projects.length + 1}`);
+    if (name === null) return;
+    const p = { id: newId(), name: name.trim() || `作品 ${projects.length + 1}`, pattern: "", count: 0, row: 1, undo: null, prevPat: null };
+    saveProject();
+    projects.push(p);
+    switchProject(p.id);
+  };
+  $("#projRename").onclick = () => {
+    const name = prompt("作品名稱", cur().name);
+    if (name === null || !name.trim()) return;
+    cur().name = name.trim(); saveProject(); renderProjects();
+  };
+  $("#projDel").onclick = () => {
+    if (projects.length <= 1) return;
+    const p = cur();
+    if (!confirm(`刪除作品「${p.name}」？\n它的針數、排數和 pattern 會一起刪除，無法復原。`)) return;
+    projects = projects.filter(x => x.id !== p.id);
+    store.set("projects", projects);
+    switchProject(projects[0].id, { saveCurrent: false });  // 被刪的作品不用再存
+  };
+  $("#rowMinus").onclick = () => setRow(row - 1);
+  $("#rowPlus").onclick = () => setRow(row + 1);
+
+  // ---------- 匯出／匯入備份 ----------
+  function exportBackup() {
+    saveProject();
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith("crochet.")) data[k.slice(8)] = JSON.parse(localStorage.getItem(k));
+    }
+    const json = JSON.stringify({ app: "crochet-counter", version: 1, exported: new Date().toISOString(), data }, null, 2);
+    const d = new Date(), pad = (n) => String(n).padStart(2, "0");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    a.download = `鉤織計數備份-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    return json;
+  }
+  function importBackup(text) {
+    let obj;
+    try { obj = JSON.parse(text); } catch { throw new Error("檔案不是正確的 JSON 格式"); }
+    if (obj?.app !== "crochet-counter" || !obj.data || typeof obj.data !== "object") throw new Error("這不是鉤織針數計數器的備份檔");
+    const list = Array.isArray(obj.data.projects) ? obj.data.projects : [];
+    const when = obj.exported ? new Date(obj.exported).toLocaleString() : "未知時間";
+    const names = list.map(p => `・${p.name}（第 ${p.row ?? 1} 排，${p.count ?? 0} 針）`).join("\n");
+    if (!confirm(`匯入 ${when} 的備份？\n\n${names || "（沒有作品）"}\n\n目前這個瀏覽器裡的所有作品和設定都會被取代。`)) return false;
+    for (const k of Object.keys(localStorage)) if (k.startsWith("crochet.")) localStorage.removeItem(k);
+    for (const [k, v] of Object.entries(obj.data)) localStorage.setItem("crochet." + k, JSON.stringify(v));
+    location.reload();
+    return true;
+  }
+  $("#btnExport").onclick = exportBackup;
+  const importInput = $("#importFile");
+  $("#btnImport").onclick = () => importInput.click();
+  importInput.onchange = async () => {
+    const f = importInput.files[0];
+    importInput.value = "";
+    if (!f) return;
+    try { importBackup(await f.text()); } catch (e) { alert("匯入失敗：" + e.message); }
+  };
+
+  function onPress(p, now) {
+    if (p === "throttle") inc();
+    else if (p === "clutch") dec();
+    else if (p === "brake") doublePressReset(now, "再踩一次剎車即歸零");
+  }
+
+  // ---------- 踏板讀取 ----------
+  function getPad() {
+    const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
+    return pads.find(g => /g29|c24f/i.test(g.id)) || pads.find(g => /046d/i.test(g.id)) || pads[0] || null;
+  }
+
+  function pedalPct(p, axes) {
+    const m = map[p];
+    const v = axes[m.axis];
+    if (v === undefined || m.full === m.rest) return 0;
+    return Math.min(1, Math.max(0, (v - m.rest) / (m.full - m.rest)));
+  }
+
+  function startLearn(p) {
+    const gp = getPad();
+    if (!gp) { alert("還沒偵測到踏板，請先踩一下任一踏板。"); return; }
+    if (learning?.pedal === p) { learning = null; updateLearnButtons(); return; }
+    learning = { pedal: p, baseline: [...gp.axes], axis: -1, peak: 0, dev: 0 };
+    updateLearnButtons();
+  }
+
+  function stepLearn(axes) {
+    const L = learning;
+    axes.forEach((v, i) => {
+      const d = Math.abs(v - (L.baseline[i] ?? 0));
+      if (d > L.dev) { L.dev = d; L.axis = i; L.peak = v; }
+    });
+    if (L.dev > 0.6) {
+      const cur = Math.abs(axes[L.axis] - L.baseline[L.axis]);
+      if (cur < L.dev * 0.2) { // 已放開 → 完成
+        map[L.pedal] = { axis: L.axis, rest: L.baseline[L.axis], full: L.peak };
+        store.set("map", map);
+        state[L.pedal] = false;
+        learning = null;
+        updateLearnButtons();
+        beep(1200, 0.1);
+      }
+    }
+  }
+
+  function updateLearnButtons() {
+    for (const p of PEDALS) {
+      const on = learning?.pedal === p;
+      cards[p].btn.classList.toggle("learning", on);
+      cards[p].btn.textContent = on ? "踩到底再放開…（再按取消）" : "學習此踏板";
+    }
+  }
+
+  function loop() {
+    const gp = getPad();
+    const now = performance.now();
+    document.body.classList.toggle("has-pad", !!gp);
+    if (gp) {
+      statusEl.textContent = gp.id; statusEl.classList.add("on");
+      const axes = gp.axes;
+      if (learning) stepLearn(axes);
+
+      for (const p of PEDALS) {
+        const pct = pedalPct(p, axes);
+        const c = cards[p];
+        c.fill.style.height = (pct * 100).toFixed(1) + "%";
+        c.pct.textContent = Math.round(pct * 100) + "%";
+        c.meta.textContent = `軸 ${map[p].axis}`;
+
+        if (learning) continue; // 學習中不觸發
+        const press = thr[p].press / 100, release = thr[p].release / 100;
+        if (state[p] === null) { state[p] = pct >= (press + release) / 2; continue; } // 第一次讀到不觸發
+        if (!state[p] && pct >= press) { state[p] = true; onPress(p, now); }
+        else if (state[p] && pct <= release) { state[p] = false; }
+        c.el.classList.toggle("pressed", state[p]);
+      }
+
+      if ($("#settings").open) rawEl.textContent = "原始軸數值：\n" + [...axes].map((v, i) => `  軸 ${i}: ${v.toFixed(3)}`).join("\n");
+    } else {
+      statusEl.textContent = "尚未偵測到踏板 — 請踩一下任一踏板"; statusEl.classList.remove("on");
+    }
+
+    // 連按兩下歸零：第一下之後的等待提示
+    if (lastResetAt && now - lastResetAt > dblMs) lastResetAt = 0;
+    brakeHint.textContent = lastResetAt ? resetHint : "";
+
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("gamepaddisconnected", () => { for (const p of PEDALS) state[p] = null; });
+
+  // ---------- UI ----------
+  $("#btnPlus").onclick = inc;
+  $("#btnMinus").onclick = dec;
+  $("#btnReset").onclick = reset;
+  $("#btnUndo").onclick = undo;
+  for (const p of PEDALS) cards[p].btn.onclick = () => startLearn(p);
+
+  const dblInput = $("#dblMs");
+  dblInput.value = dblMs;
+  dblInput.onchange = () => { dblMs = Math.min(3000, Math.max(200, +dblInput.value || 800)); dblInput.value = dblMs; store.set("dblMs", dblMs); };
+  const soundInput = $("#sound");
+  soundInput.checked = soundOn;
+  soundInput.onchange = () => { soundOn = soundInput.checked; store.set("sound", soundOn); };
+  $("#btnResetCfg").onclick = () => { map = structuredClone(DEFAULT_MAP); store.set("map", map); for (const p of PEDALS) state[p] = null; };
+
+  $("#btnResetThr").onclick = () => { thr = defaultThr(); store.set("thr", thr); renderThr(); };
+
+  // ---------- 翻譜器／鍵盤 ----------
+  const DEFAULT_KEYS = {
+    inc:   ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"],
+    dec:   ["ArrowLeft", "ArrowUp", "PageUp"],
+    reset: ["r", "Escape"],
+  };
+  const KEY_LABEL = {
+    " ": "空白鍵", ArrowRight: "→", ArrowLeft: "←", ArrowUp: "↑", ArrowDown: "↓",
+    PageUp: "PageUp", PageDown: "PageDown", Enter: "Enter", Escape: "Esc", Backspace: "Backspace",
+    AudioVolumeUp: "音量+", AudioVolumeDown: "音量−", MediaPlayPause: "播放/暫停",
+    MediaTrackNext: "下一首", MediaTrackPrevious: "上一首",
+  };
+  const normKey = (k) => k.length === 1 ? k.toLowerCase() : k;
+  const keyLabel = (k) => KEY_LABEL[k] ?? (k.length === 1 ? k.toUpperCase() : k);
+  let keys = { ...structuredClone(DEFAULT_KEYS), ...store.get("keys", {}) };
+  let keyLearn = null;
+
+  function renderKeys() {
+    document.querySelectorAll(".krow").forEach(row => {
+      const a = row.dataset.a;
+      const list = row.querySelector(".klist");
+      list.innerHTML = "";
+      for (const k of keys[a]) { const el = document.createElement("kbd"); el.textContent = keyLabel(k); list.appendChild(el); }
+      if (!keys[a].length) list.textContent = "（無）";
+      const btn = row.querySelector(".klearn");
+      btn.classList.toggle("learning", keyLearn === a);
+      btn.textContent = keyLearn === a ? "請按遙控器…（再點取消）" : "設定按鍵";
+    });
+  }
+  document.querySelectorAll(".krow").forEach(row => {
+    const btn = row.querySelector(".klearn");
+    btn.onclick = () => { keyLearn = keyLearn === row.dataset.a ? null : row.dataset.a; btn.blur(); renderKeys(); };
+  });
+  $("#btnResetKeys").onclick = () => { keys = structuredClone(DEFAULT_KEYS); store.set("keys", keys); keyLearn = null; renderKeys(); };
+
+  document.addEventListener("keydown", (e) => {
+    if (keyLearn) {
+      if (["Tab", "Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      e.preventDefault();
+      const k = normKey(e.key);
+      for (const a in keys) keys[a] = keys[a].filter(x => x !== k);  // 一個鍵只對應一個動作
+      keys[keyLearn] = [k];
+      store.set("keys", keys);
+      keyLearn = null; renderKeys(); beep(1200, 0.1);
+      return;
+    }
+    if (e.target.matches?.("input, textarea, select")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = normKey(e.key);
+    const act = Object.keys(keys).find(a => keys[a].includes(k));
+    if (!act) return;
+    e.preventDefault();          // 避免空白鍵／Enter 同時觸發按鈕或捲動頁面
+    if (e.repeat) return;        // 按住不放不連續計數
+    if (act === "inc") inc();
+    else if (act === "dec") dec();
+    else doublePressReset(performance.now(), "再按一次即歸零");
+  });
+
+  // ---------- 點按／滑動（手機、懶人戒指） ----------
+  const zone = $("#zone");
+  let tapOn = store.get("tapOn", true);
+  let gStart = null;
+  zone.addEventListener("pointerdown", (e) => {
+    if (e.button > 0) return;
+    gStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    zone.classList.add("tapped");
+  });
+  zone.addEventListener("pointerup", (e) => {
+    zone.classList.remove("tapped");
+    if (!gStart || e.pointerId !== gStart.id) return;
+    const dx = e.clientX - gStart.x, dy = e.clientY - gStart.y;
+    gStart = null;
+    if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.2) { dy < 0 ? inc() : dec(); }
+    else if (Math.hypot(dx, dy) < 20 && tapOn) inc();
+  });
+  const cancelGesture = () => { gStart = null; zone.classList.remove("tapped"); };
+  zone.addEventListener("pointercancel", cancelGesture);
+  zone.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") cancelGesture(); });
+  zone.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  const tapInput = $("#tapOn");
+  tapInput.checked = tapOn;
+  tapInput.onchange = () => { tapOn = tapInput.checked; store.set("tapOn", tapOn); };
+
+  // ---------- 保持螢幕開啟 ----------
+  let wakeOn = store.get("wake", true), wakeLock = null;
+  async function applyWake() {
+    try {
+      if (wakeOn && document.visibilityState === "visible" && "wakeLock" in navigator) {
+        if (!wakeLock) {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", () => { wakeLock = null; });
+        }
+      } else if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch {}
+  }
+  document.addEventListener("visibilitychange", applyWake);
+  document.addEventListener("pointerdown", applyWake, { once: true });  // 部分瀏覽器需要使用者互動後才允許
+  const wakeInput = $("#wakeOn");
+  wakeInput.checked = wakeOn;
+  wakeInput.onchange = () => { wakeOn = wakeInput.checked; store.set("wake", wakeOn); applyWake(); };
+  applyWake();
+
+  applyPattern(cur().pattern || "", { save: false });
+  renderProjects();
+  render();
+  renderThr();
+  renderKeys();
+  updateLearnButtons();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
