@@ -165,6 +165,20 @@
     .remind { font-size: 19px; }
   }
   body.has-pad .touch-only { display: none; }
+
+  /* 選用：依針法換底色（--stc = 下一針的顏色，--cc = 各格／各記號的顏色） */
+  .ptoggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); margin-top: 10px; cursor: pointer; }
+  #zone { transition: background-color .25s; }
+  body.stcolor.has-stc #zone { background: color-mix(in srgb, var(--stc) 45%, var(--bg)); }
+  body.stcolor.has-stc .remind:not(:empty):not(.done):not(.over) { background: var(--stc); color: var(--ink); }
+  body.stcolor .remind.inc  { box-shadow: inset 0 0 0 4px var(--accent); }
+  body.stcolor .remind.dec  { box-shadow: inset 0 0 0 4px var(--blue); }
+  body.stcolor .remind.skip { box-shadow: inset 0 0 0 4px #6b8f5e; }
+  body.stcolor .cell:not(.skip) { background: var(--cc); color: var(--ink); border-color: transparent; }
+  body.stcolor .cell.inc { box-shadow: inset 0 -4px var(--accent); }
+  body.stcolor .cell.dec { box-shadow: inset 0 -4px var(--blue); }
+  body.stcolor.has-stc #zone.tapped { filter: brightness(.94); }
+  body.stcolor .legend .sym[style] { background: var(--cc); border-color: color-mix(in srgb, var(--cc) 60%, var(--ink)); }
 </style>
 </head>
 <body>
@@ -210,6 +224,7 @@
     <div id="patInfo" class="pinfo"></div>
     <div id="patSaved" class="chips"></div>
     <div id="patStrip" class="strip"></div>
+    <label class="ptoggle"><input type="checkbox" id="colorOn"> 依針法換底色（計數區、提醒、格子列一起變色）</label>
     <details id="legend" class="legend">
       <summary>記號表</summary>
       <p class="lhint">點記號可插入到輸入框。記號可以組合，例如 FV = 長針加針、XA = 短針減針。</p>
@@ -440,6 +455,20 @@
   const AUX = { CH: "鎖針", SL: "引拔針" };          // 要踩、算進總數，但不算「針數」
   const NAMES = { X: "短針", T: "中長針", F: "長針", E: "長長針", TRTR: "四捲長針", ...AUX };
   const symLabel = (sym) => NAMES[sym] ? `${sym} ${NAMES[sym]}` : sym;
+
+  // 選用的針法底色：以「基本針法」上色（FV、FA 都算 F；單獨的 V/W/A/M 算 X）
+  const STITCH_COLORS = {
+    X: "#f5df8f", T: "#f4c3a0", F: "#bcdba6", E: "#a9cfe6", TRTR: "#d3bfeb",
+    CH: "#e4dbd2", SL: "#efc0d2",
+  };
+  const EXTRA_COLORS = ["#9fd8cf", "#f2b5b5", "#d9d39a", "#c4c9ee", "#e7c8a5"];
+  function stitchColor(sym) {
+    const base = AUX[sym] ? sym : (sym.replace(/[VWAM]/g, "") || "X");
+    if (STITCH_COLORS[base]) return STITCH_COLORS[base];
+    let h = 0;
+    for (const ch of base) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return EXTRA_COLORS[h % EXTRA_COLORS.length];
+  }
   function stitchKind(sym) {
     if (AUX[sym]) return { n: 1, kind: "aux" };
     if (sym.includes("W")) return { n: 3, kind: "inc" };
@@ -618,6 +647,7 @@
       if (st.skip) skipCell(st.skip, idx);
       const c = document.createElement("span");
       c.className = "cell " + st.kind;
+      c.style.setProperty("--cc", stitchColor(st.sym));
       c.textContent = st.part === 1 ? st.sym : "";
       c.title = `第 ${idx + 1} 下：${symLabel(st.sym)}${st.parts > 1 ? `（${st.part}/${st.parts}）` : ""}${st.note ? `　${st.note}` : ""}`;
       stripCells.push(c);
@@ -678,6 +708,9 @@
     const st = patternStatus();
     remindEl.textContent = st.text;
     remindEl.className = "remind " + st.cls;
+    const nx = pat && count < pat.total ? pat.stitches[count] : null;
+    document.body.classList.toggle("has-stc", !!nx);
+    if (nx) document.body.style.setProperty("--stc", stitchColor(nx.sym));
     if (pat) {
       stripCells.forEach((el, k) => {
         el.classList.toggle("done", k < count);
@@ -715,6 +748,15 @@
   const legend = $("#legend");
   legend.open = store.get("legendOpen", false);
   legend.addEventListener("toggle", () => store.set("legendOpen", legend.open));
+  // 依針法換底色（選用，預設關閉）
+  const colorInput = $("#colorOn");
+  colorInput.checked = store.get("stitchColors", false);
+  const applyColorMode = () => document.body.classList.toggle("stcolor", colorInput.checked);
+  colorInput.onchange = () => { store.set("stitchColors", colorInput.checked); applyColorMode(); };
+  applyColorMode();
+  legend.querySelectorAll(".sym").forEach(b => {
+    if (b.dataset.s !== "sk") b.style.setProperty("--cc", stitchColor(b.dataset.s));
+  });
   legend.querySelectorAll(".sym").forEach(b => b.onclick = () => {
     const s = b.dataset.s;
     const a = patInput.selectionStart ?? patInput.value.length, z = patInput.selectionEnd ?? a;
