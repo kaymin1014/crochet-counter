@@ -46,8 +46,8 @@
   #patInput { flex: 1; font: inherit; font-size: 17px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
   .pinfo { font-size: 14px; color: var(--muted); margin: 8px 2px 0; line-height: 1.6; }
   .pinfo.err { color: #b03a2e; }
-  .pinfo .ok { color: var(--green); font-weight: 600; }
-  .pinfo .bad { color: #b03a2e; font-weight: 600; }
+  .pinfo .ok, .planbox .ok { color: var(--green); font-weight: 600; }
+  .pinfo .bad, .planbox .bad { color: #b03a2e; font-weight: 600; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: #faf6f1; }
   .chip.active { border-color: var(--accent); color: var(--accent); }
@@ -166,6 +166,25 @@
   }
   body.has-pad .touch-only { display: none; }
 
+  /* 整份 pattern */
+  .planbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; color: var(--ink);
+    background: #f1e9e1; border-radius: 8px; padding: 6px 10px; }
+  .planbar button { padding: 3px 10px; font-size: 13px; }
+  [hidden] { display: none !important; }
+  .planbox { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px 12px; background: #fffaf5; }
+  .planbox textarea { width: 100%; box-sizing: border-box; font: 15px/1.6 ui-monospace, Consolas, monospace; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 8px; resize: vertical; background: #fff; color: var(--ink); }
+  .plancheck table { border-collapse: collapse; font-size: 13px; width: 100%; margin: 4px 0; }
+  .plancheck th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+  .plancheck td { padding: 3px 6px; border-bottom: 1px solid #f1e9e1; white-space: nowrap; }
+  .plancheck td:last-child { white-space: normal; }
+  .plancheck td.ptext { white-space: normal; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+  .plancheck .muted { color: var(--muted); }
+  .perr { color: #8c2f2f; font-size: 14px; margin: 8px 0; padding-left: 20px; }
+  .planbtns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .planbtns .danger { margin-left: auto; color: #8c2f2f; }
+  #planSave:disabled { opacity: .5; }
+
   /* 選用：依針法換底色（--stc = 下一針的顏色，--cc = 各格／各記號的顏色） */
   .ptoggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); margin-top: 10px; cursor: pointer; }
   #zone { transition: background-color .25s; }
@@ -220,6 +239,23 @@
     <div class="prow">
       <input id="patInput" placeholder="輸入 pattern，例如 4(FV,11F)　·　留空 = 單純計數" autocomplete="off" spellcheck="false">
       <button id="patApply">套用</button>
+      <button id="planEdit" title="一次輸入所有排，歸零後自動跳到下一排">整份 pattern</button>
+    </div>
+    <div id="planBar" class="planbar" hidden>
+      <span id="planBarText"></span>
+      <button id="planRestore" hidden>還原這排</button>
+    </div>
+    <div id="planBox" class="planbox" hidden>
+      <p class="lhint">一行一排，可以整段從書上貼過來：
+        <code>R2~R3：…</code> 兩排一樣、<code>R8~R11：重複 R6~R7</code> 輪流套用前面的排、
+        <code>重複 R6~R7 ×2</code> 接在後面重複兩次。沒寫 R 的行接在上一排後面；只有中文的行當備註略過。</p>
+      <textarea id="planText" rows="9" spellcheck="false" placeholder="R1：6X&#10;R2：6V&#10;R3：6(X,V)&#10;R4~R5：18X&#10;R6：9(F,X)&#10;R7：18X&#10;R8~R11：重複 R6~R7"></textarea>
+      <div id="planCheck" class="plancheck"></div>
+      <div class="planbtns">
+        <button id="planSave">儲存並套用</button>
+        <button id="planCancel">取消</button>
+        <button id="planClear" class="danger">清除整份 pattern</button>
+      </div>
     </div>
     <div id="patInfo" class="pinfo"></div>
     <div id="patSaved" class="chips"></div>
@@ -565,12 +601,76 @@
     };
   }
 
+  // ---------- 整份 pattern：一行一排，可寫 R2~R3：…、R8~R15：重複 R6~R7 ----------
+  const MAX_ROWS = 1000;
+  const fwToAscii = (t) => t.replace(/[０-９Ａ-Ｚａ-ｚ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+  const RANGE = String.raw`R?\s*(\d+)(?:\s*[~～\-－]\s*R?\s*(\d+))?`;
+  function parsePlan(text) {
+    const rows = new Map(), entries = [], errors = [];
+    let next = 1;
+    text.split(/\r?\n/).forEach((raw, li) => {
+      const line = fwToAscii(raw).trim(), at = li + 1;
+      if (!line) return;
+      const err = (msg) => errors.push({ line: at, msg });
+      const m = new RegExp(String.raw`^R\s*(\d+)(?:\s*[~～\-－]\s*R?\s*(\d+))?\s*[:：]?\s*(.*)$`, "i").exec(line);
+      let a, b, body = line;
+      if (m) {
+        a = +m[1]; b = m[2] ? +m[2] : a; body = m[3].trim();
+        if (a < 1 || b < a) return err(`排數範圍「R${m[1]}~R${m[2]}」不對`);
+      }
+      const rep = new RegExp(String.raw`^(?:重複|同|=|＝)\s*${RANGE}\s*(?:[×xX*＊]\s*(\d+)\s*次?)?$`, "i").exec(body);
+      let texts;
+      if (rep) {
+        const s1 = +rep[1], s2 = rep[2] ? +rep[2] : s1;
+        if (s2 < s1) return err(`「重複 R${s1}~R${s2}」範圍不對`);
+        texts = [];
+        for (let r = s1; r <= s2; r++) {
+          if (!rows.has(r)) return err(`要重複的 R${r} 還沒寫到（只能重複前面的排）`);
+          texts.push(rows.get(r).text);
+        }
+        if (!m) { a = next; b = next + texts.length * (rep[3] ? +rep[3] : 1) - 1; }
+      } else {
+        if (!/[A-Za-z]/.test(body)) { if (m) err(`R${a} 沒有寫 pattern`); return; }   // 只有中文 → 當備註略過
+        try { parsePattern(body); } catch (e) { return err(e.message); }
+        texts = [body];
+        if (!m) a = b = next;
+      }
+      if (b > MAX_ROWS) return err(`排數太多了（最多 ${MAX_ROWS} 排）`);
+      for (let r = a; r <= b; r++) if (rows.has(r)) return err(`R${r} 前面已經寫過了`);
+      for (let r = a; r <= b; r++) rows.set(r, { text: texts[(r - a) % texts.length], line: at });
+      entries.push({ a, b, line: at, rep: !!rep, body });
+      next = b + 1;
+    });
+    const last = rows.size ? Math.max(...rows.keys()) : 0;
+    return { text, rows, entries, errors, last };
+  }
+
+  // 解析結果快取（同一份文字只解析一次）
+  const patCache = new Map();
+  function parsedOf(text) {
+    if (!patCache.has(text)) { try { patCache.set(text, parsePattern(text)); } catch { patCache.set(text, null); } }
+    return patCache.get(text);
+  }
+  // 上一排（prev）鉤出的針數，和這排（cur）需要的針數比對
+  function matchPrev(prev, cur) {
+    if (prev.made === cur.need) return { ok: true, how: `${prev.made} 針` };
+    if (prev.ch && prev.made + prev.ch === cur.need) return { ok: true, how: `${prev.made} 針 + ${prev.ch} 鎖針` };
+    return { ok: false, how: `${prev.made} 針${prev.ch ? `（含鎖針 ${prev.made + prev.ch}）` : ""}` };
+  }
+
   let pat = null;
   let patSaved = store.get("patterns", []);
   let prevPat = cur().prevPat ?? null;
+  let plan = null;                         // 目前作品的整份 pattern（解析後）
+  let override = cur().override ?? null;   // { row, text }：用單行輸入框臨時改了某一排
+  const planRowText = (r) => plan?.rows.get(r)?.text;
+  const rowText = (r) => override && override.row === r ? override.text : (planRowText(r) ?? "");
 
   function saveProject() {
-    Object.assign(cur(), { count, row, undo: undoState, prevPat, pattern: pat ? pat.text : "", updated: Date.now() });
+    Object.assign(cur(), {
+      count, row, undo: undoState, prevPat, pattern: pat ? pat.text : "",
+      plan: plan ? plan.text : "", override, updated: Date.now(),
+    });
     store.set("projects", projects);
     store.set("currentProject", curId);
   }
@@ -584,14 +684,19 @@
     return a.slice(0, 10).join("、") + ` …（共 ${a.length} 次）`;
   }
 
-  function applyPattern(text, { save = true } = {}) {
+  // from: "user" = 使用者在單行輸入框套用；"plan" = 依整份 pattern 切換排；"load" = 開啟作品
+  function applyPattern(text, { save = true, from = "user" } = {}) {
     patInput.value = text;
     let parsed;
     try { parsed = parsePattern(text); }
     catch (e) { patInfo.textContent = "⚠ " + e.message; patInfo.classList.add("err"); return; }
     patInfo.classList.remove("err");
-    // 換成不同的 pattern 時，記住前一個，用來核對「上一排」的針數
-    if (pat && parsed && pat.text !== parsed.text) {
+    if (plan && from === "user") {
+      // 有整份 pattern 時，單行輸入框只臨時改這一排
+      override = (parsed?.text ?? "") === (planRowText(row) ?? "") ? null : { row, text: parsed?.text ?? "" };
+    }
+    // 沒有整份 pattern 時：換成不同的 pattern 就記住前一個，用來核對「上一排」的針數
+    if (!plan && pat && parsed && pat.text !== parsed.text) {
       prevPat = { text: pat.text, made: pat.made, ch: pat.ch };
     }
     pat = parsed;
@@ -610,19 +715,26 @@
       if (pat.skipTimes) parts.push(`跳針 ${pat.skipTimes} 次（不用踩）`);
       let html = parts.join("　·　");
       html += `<br>上一排應有 <b>${pat.need}</b> 針`;
-      if (prevPat && prevPat.text !== pat.text && Number.isFinite(prevPat.made)) {
-        const p = esc(prevPat.text), withCh = prevPat.made + (prevPat.ch || 0);
-        html += prevPat.made === pat.need
-          ? `　<span class="ok">✓ 和上一個 pattern「${p}」的 ${prevPat.made} 針相符</span>`
-          : prevPat.ch && withCh === pat.need
-          ? `　<span class="ok">✓ 和上一個 pattern「${p}」的 ${prevPat.made} 針 + ${prevPat.ch} 鎖針相符</span>`
-          : `　<span class="bad">⚠ 上一個 pattern「${p}」是 ${prevPat.made} 針${prevPat.ch ? `（含鎖針 ${withCh}）` : ""}，對不上</span>`
-            + (pat.skipTimes || prevPat.ch ? `<br><small>鉤在鎖針圈上的網眼排，每本書算法不同，核對僅供參考</small>` : "");
+      // 比對對象：有整份 pattern 就用它的上一排，否則用上一個套用的 pattern
+      let prev = null, prevName = "";
+      if (plan) {
+        const t = row > 1 ? planRowText(row - 1) : undefined;
+        if (t !== undefined) { prev = parsedOf(t); prevName = `第 ${row - 1} 排「${esc(t)}」`; }
+      } else if (prevPat && prevPat.text !== pat.text && Number.isFinite(prevPat.made)) {
+        prev = prevPat; prevName = `上一個 pattern「${esc(prevPat.text)}」`;
+      }
+      if (prev) {
+        const r = matchPrev(prev, pat);
+        html += r.ok
+          ? `　<span class="ok">✓ 和${prevName}的 ${r.how}相符</span>`
+          : `　<span class="bad">⚠ ${prevName}是 ${r.how}，對不上</span>`
+            + (pat.skipTimes || prev.ch ? `<br><small>鉤在鎖針圈上的網眼排，每本書算法不同，核對僅供參考</small>` : "");
       }
       patInfo.innerHTML = html;
     } else {
-      patInfo.textContent = "目前為單純計數，沒有套用 pattern。";
+      patInfo.textContent = plan ? "這排沒有 pattern，單純計數。" : "目前為單純計數，沒有套用 pattern。";
     }
+    renderPlanBar();
     buildStrip();
     renderSaved();
     render();
@@ -677,7 +789,14 @@
     const c = count, T = pat.total, u = unit(), S = pat.stitches;
     if (c === T) {
       const end = pat.skipEnd ? `（最後跳過 ${pat.skipEnd} 針）` : "";
-      return { text: `第 ${row} 排完成！共 ${T} ${u}${end}　·　歸零後進入第 ${row + 1} 排`, cls: "done" };
+      let nextTxt = `歸零後進入第 ${row + 1} 排`;
+      if (plan) {
+        const nt = planRowText(row + 1);
+        nextTxt = row >= plan.last ? "這是最後一排，歸零後整份完成"
+          : nt === undefined ? `${nextTxt}（沒有 pattern）`
+          : `${nextTxt}：${nt.length > 24 ? nt.slice(0, 24) + "…" : nt}`;
+      }
+      return { text: `第 ${row} 排完成！共 ${T} ${u}${end}　·　${nextTxt}`, cls: "done" };
     }
     if (c > T) return { text: `已超過 ${c - T} ${u}（這排應為 ${T} ${u}）`, cls: "over" };
     const nx = S[c];
@@ -705,7 +824,12 @@
 
   function renderPattern() {
     $("#total").textContent = pat ? `/ ${pat.total}` : "";
-    const st = patternStatus();
+    let st = patternStatus();
+    if (!pat && plan) {
+      st = row > plan.last
+        ? { text: `整份 pattern 完成！共 ${plan.last} 排`, cls: "done" }
+        : { text: `第 ${row} 排沒有 pattern，單純計數`, cls: "aux" };
+    }
     remindEl.textContent = st.text;
     remindEl.className = "remind " + st.cls;
     const nx = pat && count < pat.total ? pat.stitches[count] : null;
@@ -768,7 +892,8 @@
   // ---------- 計數 ----------
   function render() {
     countEl.textContent = count;
-    $("#rowNum").textContent = `第 ${row} 排`;
+    $("#rowNum").textContent = !plan ? `第 ${row} 排`
+      : row > plan.last ? `第 ${row} 排（整份 ${plan.last} 排已完成）` : `第 ${row} / ${plan.last} 排`;
     $("#rowLabel").textContent = `第 ${row} 排`;
     renderPattern();
     $("#btnUndo").disabled = !undoState;
@@ -780,7 +905,9 @@
     count = Math.max(0, n); saveProject(); render(); bump();
     patternAlert(prev);
   }
-  function setRow(n) { row = Math.max(1, n); saveProject(); render(); }
+  // 有整份 pattern 時，換排就載入那一排的 pattern
+  function syncRow() { if (plan) applyPattern(rowText(row), { save: false, from: "plan" }); }
+  function setRow(n) { row = Math.max(1, n); syncRow(); saveProject(); render(); }
   const vibrate = (p) => { try { navigator.vibrate?.(p); } catch {} };
   function inc() { setCount(count + 1); beep(880); vibrate(15); }
   function dec() { if (count > 0) { setCount(count - 1); beep(440); vibrate([10, 40, 10]); } }
@@ -788,17 +915,23 @@
     if (lastResetAt && now - lastResetAt <= dblMs) { lastResetAt = 0; reset(); vibrate([60, 40, 60]); }
     else { lastResetAt = now; resetHint = hint; beep(330, 0.05); }
   }
-  // 歸零：這排完成（有 pattern 時要鉤滿；沒 pattern 時只要有計數）就排數 +1
+  // 歸零：這排完成（有 pattern 時要鉤滿；沒 pattern 時只要有計數）就排數 +1，
+  // 有整份 pattern 時順便載入下一排
   function reset() {
     if (count !== 0) {
-      undoState = { count, row };
-      if (!pat || count >= pat.total) row += 1;
+      undoState = { count, row, override };
+      if (!pat || count >= pat.total) {
+        row += 1;
+        if (plan) { override = null; count = 0; syncRow(); }
+      }
     }
     setCount(0); beep(660, 0.12); setTimeout(() => beep(990, 0.12), 130);
   }
   function undo() {
     if (!undoState) return;
-    const u = undoState; undoState = null; row = u.row; setCount(u.count);
+    const u = undoState; undoState = null; row = u.row;
+    if (plan) { override = u.override ?? null; syncRow(); }
+    setCount(u.count);
   }
 
   // ---------- 作品清單 ----------
@@ -819,14 +952,105 @@
     const p = cur();
     count = p.count ?? 0; row = p.row ?? 1; undoState = p.undo ?? null; prevPat = p.prevPat ?? null;
     pat = null; lastResetAt = 0;
-    applyPattern(p.pattern || "", { save: false });
+    loadProjectPattern(p);
     saveProject(); render(); renderProjects();
   }
   projSel.onchange = () => switchProject(projSel.value);
+
+  // 開啟作品：有整份 pattern 就載入目前這排，否則用單行 pattern
+  function loadProjectPattern(p) {
+    plan = null;
+    override = p.override ?? null;
+    if (p.plan) {
+      const parsed = parsePlan(p.plan);
+      if (!parsed.errors.length && parsed.rows.size) plan = parsed;
+    }
+    if (plan) applyPattern(rowText(row), { save: false, from: "plan" });
+    else { override = null; applyPattern(p.pattern || "", { save: false, from: "load" }); }
+  }
+
+  // ---------- 整份 pattern 編輯器 ----------
+  const planBox = $("#planBox"), planText = $("#planText"), planCheck = $("#planCheck");
+  function renderPlanBar() {
+    const bar = $("#planBar");
+    if (!plan) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const edited = override && override.row === row;
+    $("#planBarText").textContent = edited
+      ? `第 ${row} 排臨時改過（整份 pattern 原本是「${planRowText(row) ?? "沒有"}」）`
+      : row > plan.last ? `整份 pattern 共 ${plan.last} 排，已全部完成`
+      : `依整份 pattern：第 ${row} / ${plan.last} 排`;
+    $("#planRestore").hidden = !edited;
+  }
+  $("#planRestore").onclick = () => { override = null; syncRow(); saveProject(); };
+
+  // 逐行列出每排的針數和核對結果
+  function planReport(pl) {
+    if (pl.errors.length) {
+      return `<ul class="perr">${pl.errors.map(e => `<li>第 ${e.line} 行：${esc(e.msg)}</li>`).join("")}</ul>`;
+    }
+    if (!pl.rows.size) return `<p class="lhint">還沒有任何一排。</p>`;
+    const gaps = [];
+    for (let r = 1; r <= pl.last; r++) if (!pl.rows.has(r)) gaps.push(r);
+    let html = `<p class="lhint">共 <b>${pl.last}</b> 排${gaps.length ? `　·　<span class="bad">第 ${listNums(gaps)} 排沒有 pattern（會單純計數）</span>` : ""}</p>`;
+    html += `<table><thead><tr><th>排</th><th>pattern</th><th>針數</th><th>上一排應有</th><th>核對</th></tr></thead><tbody>`;
+    for (const e of pl.entries) {
+      const p0 = parsedOf(pl.rows.get(e.a).text);
+      // 範圍內每個「上一排 → 這排」的組合都檢查一次
+      const seen = new Set(); let bad = null, checked = 0;
+      for (let r = Math.max(e.a, 2); r <= e.b; r++) {
+        const pt = pl.rows.get(r - 1)?.text, ct = pl.rows.get(r).text;
+        if (pt === undefined) continue;
+        const key = pt + "\n" + ct;
+        if (seen.has(key)) continue;
+        seen.add(key); checked++;
+        const res = matchPrev(parsedOf(pt), parsedOf(ct));
+        if (!res.ok && !bad) bad = { r, res };
+        if (seen.size > 50) break;
+      }
+      const chk = e.a === 1 && e.b === 1 ? `<span class="muted">第一排</span>`
+        : !checked ? `<span class="muted">—</span>`
+        : bad ? `<span class="bad">⚠ R${bad.r}：上一排是 ${esc(bad.res.how)}</span>`
+        : `<span class="ok">✓</span>`;
+      const label = e.a === e.b ? `R${e.a}` : `R${e.a}~R${e.b}`;
+      const unitTxt = p0.ch || p0.sl ? `${p0.total} 下` : `${p0.total} 針`;
+      html += `<tr><td>${label}</td><td class="ptext">${esc(e.body)}</td><td>${unitTxt}</td><td>${e.rep ? "—" : p0.need}</td><td>${chk}</td></tr>`;
+    }
+    return html + `</tbody></table>`;
+  }
+  let planTimer = 0;
+  function livePlanCheck() {
+    const pl = parsePlan(planText.value);
+    planCheck.innerHTML = planReport(pl);
+    $("#planSave").disabled = !!pl.errors.length || (!pl.rows.size && !!planText.value.trim());
+  }
+  planText.addEventListener("input", () => { clearTimeout(planTimer); planTimer = setTimeout(livePlanCheck, 200); });
+  $("#planEdit").onclick = () => {
+    planBox.hidden = !planBox.hidden;
+    if (!planBox.hidden) { planText.value = plan ? plan.text : ""; livePlanCheck(); planText.focus(); }
+  };
+  $("#planCancel").onclick = () => { planBox.hidden = true; };
+  $("#planSave").onclick = () => {
+    const pl = parsePlan(planText.value);
+    if (pl.errors.length) return;
+    plan = pl.rows.size ? pl : null;
+    override = null;
+    planBox.hidden = true;
+    if (plan) syncRow(); else applyPattern(pat ? pat.text : "", { save: false, from: "load" });
+    saveProject(); render();
+  };
+  $("#planClear").onclick = () => {
+    if (!plan && !planText.value.trim()) return;
+    if (!confirm("清除這個作品的整份 pattern？\n目前這排的 pattern 會留在單行輸入框，針數和排數不變。")) return;
+    plan = null; override = null; planText.value = "";
+    planBox.hidden = true;
+    applyPattern(pat ? pat.text : "", { save: false, from: "load" });
+    saveProject(); render();
+  };
   $("#projNew").onclick = () => {
     const name = prompt("新作品名稱", `作品 ${projects.length + 1}`);
     if (name === null) return;
-    const p = { id: newId(), name: name.trim() || `作品 ${projects.length + 1}`, pattern: "", count: 0, row: 1, undo: null, prevPat: null };
+    const p = { id: newId(), name: name.trim() || `作品 ${projects.length + 1}`, pattern: "", plan: "", override: null, count: 0, row: 1, undo: null, prevPat: null };
     saveProject();
     projects.push(p);
     switchProject(p.id);
@@ -1099,7 +1323,7 @@
   wakeInput.onchange = () => { wakeOn = wakeInput.checked; store.set("wake", wakeOn); applyWake(); };
   applyWake();
 
-  applyPattern(cur().pattern || "", { save: false });
+  loadProjectPattern(cur());
   renderProjects();
   render();
   renderThr();
