@@ -21,6 +21,18 @@
   }
   #status::before { content: "●"; margin-right: 6px; color: #c9b9ab; }
   #status.on::before { color: var(--green); }
+  header { flex-wrap: wrap; gap: 6px 12px; }
+  .hright { display: flex; align-items: center; gap: 10px; margin-left: auto; white-space: nowrap; }
+  .wakebtn {
+    font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--muted);
+  }
+  .wakebtn::before { content: "☾ "; }
+  .wakebtn.on { background: var(--green); border-color: var(--green); color: #fff; }
+  .wakebtn.on::before { content: "☀ "; }
+  .wakebtn.wait { border-color: var(--green); color: var(--green); }
+  .wakebtn.wait::before { content: "☀ "; }
+  .wakebtn.na, .wakebtn.fail { border-style: dashed; color: var(--accent); border-color: var(--accent); }
   main { width: min(820px, 100%); padding: 24px 20px 40px; }
   .counter { text-align: center; padding: 10px 0 6px; }
   #count {
@@ -160,6 +172,7 @@
     body:not(.has-pad) .pad-only, body:not(.has-pad) .pedals { display: none; }
     body:not(.has-pad) #status { display: none; }
     body:not(.has-pad) header { justify-content: center; }
+    body:not(.has-pad) .hright { margin: 0 auto; }
     main { padding-top: 12px; }
     .buttons button { padding: 12px 18px; font-size: 17px; }
     .remind { font-size: 19px; }
@@ -203,7 +216,10 @@
 <body>
 <header>
   <span id="status">尚未偵測到踏板 — 請踩一下任一踏板</span>
-  <span>鉤織針數計數器</span>
+  <span class="hright">
+    <span>鉤織針數計數器</span>
+    <button id="wakeBtn" class="wakebtn" aria-pressed="false">螢幕常亮：關</button>
+  </span>
 </header>
 
 <main>
@@ -1305,22 +1321,43 @@
   tapInput.onchange = () => { tapOn = tapInput.checked; store.set("tapOn", tapOn); };
 
   // ---------- 保持螢幕開啟 ----------
-  let wakeOn = store.get("wake", true), wakeLock = null;
+  let wakeOn = store.get("wake", true), wakeLock = null, wakeErr = false;
+  const wakeSupported = "wakeLock" in navigator;
+  const wakeBtn = $("#wakeBtn");
+  function renderWake() {
+    const state = !wakeOn ? "off" : !wakeSupported ? "na" : wakeLock ? "on" : wakeErr ? "fail" : "wait";
+    wakeBtn.className = "wakebtn " + state;
+    wakeBtn.setAttribute("aria-pressed", String(wakeOn));
+    wakeBtn.textContent = { off: "螢幕常亮：關", on: "螢幕常亮：開", wait: "螢幕常亮：開", fail: "螢幕常亮：未生效", na: "螢幕常亮：不支援" }[state];
+    wakeBtn.title = {
+      off: "點一下讓螢幕在鉤織時不會自動變暗",
+      on: "螢幕不會自動變暗。點一下關閉",
+      wait: "已開啟，等待瀏覽器允許（點一下畫面任一處）",
+      fail: "瀏覽器拒絕了（可能是省電模式）。點兩下（關再開）重試，或到系統設定延長自動鎖定時間",
+      na: "這個瀏覽器不支援保持螢幕開啟，請到系統設定延長自動鎖定時間",
+    }[state];
+    $("#wakeOn").checked = wakeOn;
+  }
   async function applyWake() {
     try {
-      if (wakeOn && document.visibilityState === "visible" && "wakeLock" in navigator) {
+      if (wakeOn && document.visibilityState === "visible" && wakeSupported) {
         if (!wakeLock) {
           wakeLock = await navigator.wakeLock.request("screen");
-          wakeLock.addEventListener("release", () => { wakeLock = null; });
+          wakeErr = false;
+          wakeLock.addEventListener("release", () => { wakeLock = null; renderWake(); });
         }
       } else if (wakeLock) { await wakeLock.release(); wakeLock = null; }
-    } catch {}
+    } catch { wakeErr = true; }
+    renderWake();
   }
+  function setWake(on) { wakeOn = on; wakeErr = false; store.set("wake", wakeOn); applyWake(); }
+  wakeBtn.onclick = () => setWake(!wakeOn);
   document.addEventListener("visibilitychange", applyWake);
   document.addEventListener("pointerdown", applyWake, { once: true });  // 部分瀏覽器需要使用者互動後才允許
   const wakeInput = $("#wakeOn");
   wakeInput.checked = wakeOn;
-  wakeInput.onchange = () => { wakeOn = wakeInput.checked; store.set("wake", wakeOn); applyWake(); };
+  wakeInput.onchange = () => setWake(wakeInput.checked);
+  renderWake();
   applyWake();
 
   loadProjectPattern(cur());
